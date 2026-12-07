@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,36 @@ func TestNotExpired(t *testing.T) {
 			require.Equal(t, 200, status)
 			require.Contains(t, body, "domain_probe_success{domain=\"goreleaser.com\"} 1")
 			require.Regexp(t, `domain_expiry_days{domain=\"goreleaser.com\"} \d+`, body)
+		},
+	)
+}
+
+// slowClient blocks on slow.com until its context ends and answers other
+// domains only while their own context is still live.
+type slowClient struct{}
+
+func (slowClient) ExpireTime(ctx context.Context, domain string, _ string) (time.Time, error) {
+	if domain == "slow.com" {
+		<-ctx.Done()
+		return time.Now(), ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return time.Now(), err
+	}
+	return time.Now().Add(48 * time.Hour), nil
+}
+
+func TestCollectorTimeoutIsPerDomain(t *testing.T) {
+	testCollector(
+		t,
+		NewDomainCollector(slowClient{}, 50*time.Millisecond,
+			safeconfig.Domain{Name: "slow.com"},
+			safeconfig.Domain{Name: "fast.com"},
+		),
+		func(t *testing.T, status int, body string) {
+			require.Equal(t, 200, status)
+			require.Contains(t, body, `domain_probe_success{domain="slow.com"} 0`)
+			require.Contains(t, body, `domain_probe_success{domain="fast.com"} 1`)
 		},
 	)
 }

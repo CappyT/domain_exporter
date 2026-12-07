@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	cache "github.com/patrickmn/go-cache"
@@ -37,4 +39,26 @@ func (c cachedClient) ExpireTime(ctx context.Context, domain string, host string
 
 	log.Debug().Err(err).Msgf("not caching %s because it errored", domain)
 	return live, err
+}
+
+// ErrNotCached means the cache holds no result for the domain: the refresher
+// has not fetched it yet, or every lookup since the last success failed.
+var ErrNotCached = errors.New("no cached result")
+
+type cacheOnlyClient struct {
+	cache *cache.Cache
+}
+
+// NewCacheOnlyClient returns a client that answers only from cache and never
+// runs a live lookup, so a scrape never waits on whois or rdap.
+func NewCacheOnlyClient(cache *cache.Cache) Client {
+	return cacheOnlyClient{cache: cache}
+}
+
+func (c cacheOnlyClient) ExpireTime(_ context.Context, domain string, _ string) (time.Time, error) {
+	cached, found := c.cache.Get(domain)
+	if !found {
+		return time.Time{}, fmt.Errorf("%s: %w", domain, ErrNotCached)
+	}
+	return cached.(time.Time), nil
 }

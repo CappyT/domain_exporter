@@ -73,12 +73,16 @@ func main() {
 
 	if len(cfg.Domains) != 0 {
 		wg.Go(func() {
-			fresh := refresher.New(*interval, cachedClient, *timeout*time.Duration(len(cfg.Domains)), cfg.Domains...)
+			// Refresh at half the cache TTL, so each entry is renewed before it
+			// expires. A domain whose lookups keep failing expires after one TTL.
+			fresh := refresher.New(max(*interval/2, time.Second), cli, cache, *timeout, cfg.Domains...)
 			defer fresh.Stop()
 			fresh.Run(ctx)
 		})
 
-		domainCollector := collector.NewDomainCollector(cachedClient, *timeout*time.Duration(len(cfg.Domains)), cfg.Domains...)
+		// The collector reads only the cache the refresher fills: a slow whois
+		// server can no longer push a scrape past the Prometheus scrape timeout.
+		domainCollector := collector.NewDomainCollector(client.NewCacheOnlyClient(cache), *timeout, cfg.Domains...)
 		prometheus.DefaultRegisterer.MustRegister(domainCollector)
 	}
 

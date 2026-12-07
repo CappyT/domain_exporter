@@ -64,12 +64,9 @@ func (c *domainCollector) Collect(ch chan<- prometheus.Metric) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
-	defer cancel()
-
 	for _, domain := range c.domains {
 		start := time.Now()
-		date, err := c.client.ExpireTime(ctx, domain.Name, domain.Host)
+		date, err := c.expireTime(domain)
 		if err != nil {
 			log.Error().Err(err).Msgf("failed to probe %s", domain)
 		}
@@ -94,6 +91,14 @@ func (c *domainCollector) Collect(ch chan<- prometheus.Metric) {
 			domain.Name,
 		)
 	}
+}
+
+// expireTime gives each domain its own timeout, so one slow lookup cannot
+// starve the domains after it.
+func (c *domainCollector) expireTime(domain safeconfig.Domain) (time.Time, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+	return c.client.ExpireTime(ctx, domain.Name, domain.Host)
 }
 
 func boolToFloat(b bool) float64 {
