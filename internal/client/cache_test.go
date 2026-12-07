@@ -74,3 +74,17 @@ func TestCachedClient(t *testing.T) {
 		require.False(t, got)
 	})
 }
+
+func TestCacheOnlyClient(t *testing.T) {
+	store := cache.New(time.Hour, time.Hour)
+	cli := NewCacheOnlyClient(store)
+
+	_, err := cli.ExpireTime(context.Background(), "foo.com", "")
+	require.ErrorIs(t, err, ErrNotCached)
+
+	expiry := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	store.Set("foo.com", expiry, cache.DefaultExpiration)
+	got, err := cli.ExpireTime(context.Background(), "foo.com", "")
+	require.NoError(t, err)
+	require.Equal(t, expiry, got)
+}
